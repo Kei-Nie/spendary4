@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import Account from './Account.jsx'
+import Sheet from './Sheet.jsx'
 import './App.css'
 
 const categories = [
@@ -52,42 +54,6 @@ function loadExpenses() {
   }
 }
 
-function Sheet({ title, children, onDismiss, initialFocusRef, storageError }) {
-  const dialogRef = useRef(null)
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current
-    initialFocusRef?.current?.setAttribute('autofocus', '')
-    dialog.showModal()
-    return () => dialog.close()
-  }, [initialFocusRef])
-
-  return (
-    <dialog
-      ref={dialogRef}
-      className="sheet"
-      aria-labelledby="sheet-title"
-      onCancel={(event) => {
-        event.preventDefault()
-        onDismiss()
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onDismiss()
-      }}
-    >
-      <div className="sheet-body">
-        <span className="sheet-handle" aria-hidden="true" />
-        <div className="sheet-header">
-          <h2 id="sheet-title">{title}</h2>
-          <button type="button" className="icon-button close-button" aria-label="关闭" onClick={onDismiss}>×</button>
-        </div>
-        {storageError && <p className="storage-error field-error" role="alert">{storageError}</p>}
-        {children}
-      </div>
-    </dialog>
-  )
-}
-
 function ExpenseForm({ onSave, onDismiss, storageError }) {
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState(categories.at(-1))
@@ -108,7 +74,7 @@ function ExpenseForm({ onSave, onDismiss, storageError }) {
   }
 
   return (
-    <Sheet title="记一笔" onDismiss={onDismiss} initialFocusRef={amountRef} storageError={storageError}>
+    <Sheet title="记一笔" onDismiss={onDismiss} initialFocusRef={amountRef} error={storageError}>
       <form className="expense-form" noValidate onSubmit={handleSubmit}>
         <div>
           <label className="field-label" htmlFor="amount">金额</label>
@@ -160,7 +126,7 @@ function ExpenseForm({ onSave, onDismiss, storageError }) {
 
 function ExpenseDetails({ expense, onDismiss, onDelete, storageError }) {
   return (
-    <Sheet title="消费详情" onDismiss={onDismiss} storageError={storageError}>
+    <Sheet title="消费详情" onDismiss={onDismiss} error={storageError}>
       <div className="expense-details">
         <div className="detail-amount">{formatMoney(expense.cents)}</div>
         <div className="detail-category"><i className={'category-color ' + expense.category.color} />{expense.category.name}</div>
@@ -258,7 +224,10 @@ export default function App() {
       <header className="brand">
         <div className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></div>
         <h1>Spendary</h1>
-        <span>消费日记</span>
+        <div className="brand-actions">
+          <span>消费日记</span>
+          <Account />
+        </div>
       </header>
 
       <main className="journal-layout">
