@@ -2,48 +2,29 @@ import { useEffect, useRef, useState } from 'react'
 import Account from './Account.jsx'
 import Sheet from './Sheet.jsx'
 import './App.css'
-
-const categories = [
-  { name: '餐饮', color: 'clay' },
-  { name: '交通', color: 'sage' },
-  { name: '购物', color: 'blue' },
-  { name: '休闲', color: 'gold' },
-  { name: '其他', color: 'mauve' },
-]
+import {
+  addExpense,
+  categories,
+  dailyTotal,
+  dateKey,
+  expensesForDay,
+  parseAmount,
+  removeExpense,
+  sanitizeExpenses,
+  shiftDay,
+} from './ledger.js'
 
 const expenseStorageKey = 'spendary.expenses'
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
 const fullDateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 const moneyFormat = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' })
 
-function dateKey(date) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-')
-}
-
-function shiftDay(date, offset) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset)
-}
-
 function formatMoney(cents) {
   return moneyFormat.format(cents / 100)
 }
 
 function readExpenses() {
-  const saved = JSON.parse(window.localStorage.getItem(expenseStorageKey) ?? '[]')
-  if (!Array.isArray(saved)) return []
-
-  return saved.flatMap((expense) => {
-    const category = categories.find(({ name }) => name === expense?.category?.name)
-    if (
-      !category ||
-      typeof expense.id !== 'string' ||
-      typeof expense.day !== 'string' ||
-      !Number.isSafeInteger(expense.cents) ||
-      expense.cents <= 0 ||
-      typeof expense.note !== 'string'
-    ) return []
-    return [{ ...expense, category }]
-  })
+  return sanitizeExpenses(JSON.parse(window.localStorage.getItem(expenseStorageKey) ?? '[]'))
 }
 
 function loadExpenses() {
@@ -63,14 +44,14 @@ function ExpenseForm({ onSave, onDismiss, storageError }) {
 
   function handleSubmit(event) {
     event.preventDefault()
-    const normalized = amount.normalize('NFKC').trim().replace(',', '.')
-    if (!/^(?:\d{1,7}(?:\.\d{1,2})?|\.\d{1,2})$/.test(normalized) || Number(normalized) <= 0) {
+    const cents = parseAmount(amount)
+    if (cents === null) {
       setError('请输入大于 0 的金额，最多 7 位整数和 2 位小数。')
       amountRef.current.focus()
       return
     }
 
-    onSave({ cents: Math.round(Number(normalized) * 100), category, note: note.trim() })
+    onSave({ cents, category, note: note.trim() })
   }
 
   return (
@@ -150,8 +131,8 @@ export default function App() {
 
   const selectedKey = dateKey(selectedDay)
   const isToday = selectedKey === dateKey(today)
-  const dailyExpenses = expenses.filter((expense) => expense.day === selectedKey)
-  const total = dailyExpenses.reduce((sum, expense) => sum + expense.cents, 0)
+  const dailyExpenses = expensesForDay(expenses, selectedKey)
+  const total = dailyTotal(expenses, selectedKey)
 
   useEffect(() => {
     const syncToday = () => setToday(new Date())
@@ -206,13 +187,13 @@ export default function App() {
 
   function saveExpense(values) {
     const expense = { ...values, day: selectedKey, id: crypto.randomUUID() }
-    if (!updateExpenses((previous) => [...previous, expense])) return
+    if (!updateExpenses((previous) => addExpense(previous, expense))) return
     newDot.current = expense.id
     setSheet(null)
   }
 
   function deleteExpense(id) {
-    if (!updateExpenses((previous) => previous.filter((expense) => expense.id !== id))) return
+    if (!updateExpenses((previous) => removeExpense(previous, id))) return
     sheetTrigger.current = addButton.current
     setSheet(null)
   }
