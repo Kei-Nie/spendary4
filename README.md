@@ -36,5 +36,12 @@
 npm install
 npm run dev
 npm run lint
+npm test
 npm run build
 ```
+
+## 单元测试
+
+`npm test` 用 Vitest 运行 `src/ledger.test.js`，只测 `src/ledger.js` 里的纯逻辑（不连网络、不需要 Supabase 配置）。测试名以规则编号开头：R1 金额输入、R2 添加、R3 删除、R4 当天总额、R5 日期与跨月跨年、R6 记录 ⇄ 数据库行及坏数据处理。
+
+GitHub Actions：`.github/workflows/ci.yml` 在每个 PR 和推送到 `main` 时运行 lint、测试和构建（构建用占位 Supabase 配置）；`deploy.yml` 在发布前也会先跑测试，测试失败就不会发布。
