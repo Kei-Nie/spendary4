@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import Sheet from './Sheet.jsx'
 import { supabase } from './supabase.js'
 
@@ -143,22 +143,7 @@ function SignedInAccount({ email, onDismiss }) {
   )
 }
 
-export default function Account() {
-  const [session, setSession] = useState(undefined)
-  const [panel, setPanel] = useState(null)
-
-  useEffect(() => {
-    if (!supabase) return
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
-      setPanel((current) => {
-        const sessionChanged = (current === 'account' && !nextSession) || (current === 'auth' && nextSession)
-        return sessionChanged ? null : current
-      })
-    })
-    return () => subscription.unsubscribe()
-  }, [])
-
+export default function Account({ session, panel, onPanelChange: setPanel }) {
   const dismiss = () => setPanel(null)
 
   return (
