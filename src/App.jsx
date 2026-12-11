@@ -1,60 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import Account from './Account.jsx'
 import Sheet from './Sheet.jsx'
+import { deleteExpense as deleteStoredExpense, fetchExpenses, insertExpense, migrateLocalExpenses } from './expenseStore.js'
+import { addExpense, categories, dateKey, expensesOn, maxNoteLength, parseAmount, removeExpense, shiftDay, totalCents } from './ledger.js'
+import { supabase } from './supabase.js'
+import { useSession } from './useSession.js'
 import './App.css'
 
-const categories = [
-  { name: '餐饮', color: 'clay' },
-  { name: '交通', color: 'sage' },
-  { name: '购物', color: 'blue' },
-  { name: '休闲', color: 'gold' },
-  { name: '其他', color: 'mauve' },
-]
-
-const expenseStorageKey = 'spendary.expenses'
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
 const fullDateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 const moneyFormat = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' })
-
-function dateKey(date) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-')
-}
-
-function shiftDay(date, offset) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset)
-}
 
 function formatMoney(cents) {
   return moneyFormat.format(cents / 100)
 }
 
-function readExpenses() {
-  const saved = JSON.parse(window.localStorage.getItem(expenseStorageKey) ?? '[]')
-  if (!Array.isArray(saved)) return []
-
-  return saved.flatMap((expense) => {
-    const category = categories.find(({ name }) => name === expense?.category?.name)
-    if (
-      !category ||
-      typeof expense.id !== 'string' ||
-      typeof expense.day !== 'string' ||
-      !Number.isSafeInteger(expense.cents) ||
-      expense.cents <= 0 ||
-      typeof expense.note !== 'string'
-    ) return []
-    return [{ ...expense, category }]
-  })
-}
-
-function loadExpenses() {
-  try {
-    return readExpenses()
-  } catch {
-    return []
-  }
-}
-
-function ExpenseForm({ onSave, onDismiss, storageError }) {
+function ExpenseForm({ onSave, onDismiss, storageError, pending }) {
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState(categories.at(-1))
   const [note, setNote] = useState('')
@@ -63,14 +24,15 @@ function ExpenseForm({ onSave, onDismiss, storageError }) {
 
   function handleSubmit(event) {
     event.preventDefault()
-    const normalized = amount.normalize('NFKC').trim().replace(',', '.')
-    if (!/^(?:\d{1,7}(?:\.\d{1,2})?|\.\d{1,2})$/.test(normalized) || Number(normalized) <= 0) {
+    if (pending) return
+    const cents = parseAmount(amount)
+    if (cents === null) {
       setError('请输入大于 0 的金额，最多 7 位整数和 2 位小数。')
       amountRef.current.focus()
       return
     }
 
-    onSave({ cents: Math.round(Number(normalized) * 100), category, note: note.trim() })
+    onSave({ cents, category, note: note.trim() })
   }
 
   return (
@@ -116,22 +78,22 @@ function ExpenseForm({ onSave, onDismiss, storageError }) {
         </fieldset>
         <div>
           <label className="field-label" htmlFor="note">备注 <span className="optional">选填</span></label>
-          <textarea id="note" rows="2" value={note} onChange={(event) => setNote(event.target.value)} />
+          <textarea id="note" rows="2" maxLength={maxNoteLength} value={note} onChange={(event) => setNote(event.target.value)} />
         </div>
-        <button className="primary-button" type="submit">保存消费</button>
+        <button className="primary-button" type="submit" disabled={pending}>{pending ? '正在保存…' : '保存消费'}</button>
       </form>
     </Sheet>
   )
 }
 
-function ExpenseDetails({ expense, onDismiss, onDelete, storageError }) {
+function ExpenseDetails({ expense, onDismiss, onDelete, storageError, pending }) {
   return (
     <Sheet title="消费详情" onDismiss={onDismiss} error={storageError}>
       <div className="expense-details">
         <div className="detail-amount">{formatMoney(expense.cents)}</div>
         <div className="detail-category"><i className={'category-color ' + expense.category.color} />{expense.category.name}</div>
         {expense.note && <p className="detail-note">{expense.note}</p>}
-        <button type="button" className="delete-button" onClick={() => onDelete(expense.id)}>删除消费</button>
+        <button type="button" className="delete-button" disabled={pending} onClick={() => onDelete(expense.id)}>{pending ? '正在删除…' : '删除消费'}</button>
       </div>
     </Sheet>
   )
@@ -141,17 +103,31 @@ export default function App() {
   const [today, setToday] = useState(() => new Date())
   const [chosenDay, setChosenDay] = useState(null)
   const selectedDay = chosenDay ?? today
-  const [expenses, setExpenses] = useState(loadExpenses)
+  const [accountPanel, setAccountPanel] = useState(null)
+  const session = useSession((nextSession) => {
+    setAccountPanel((current) => {
+      const sessionChanged = (current === 'account' && !nextSession) || (current === 'auth' && nextSession)
+      return sessionChanged ? null : current
+    })
+  })
+  const userId = session?.user.id ?? null
+  const [ledger, setLedger] = useState({ userId: null, status: 'idle', expenses: [], error: '' })
+  const [reloadCount, setReloadCount] = useState(0)
   const [sheet, setSheet] = useState(null)
   const [storageError, setStorageError] = useState('')
+  const [pending, setPending] = useState(false)
   const addButton = useRef(null)
   const sheetTrigger = useRef(null)
   const newDot = useRef(null)
+  const mutationCount = useRef(0)
 
+  const ownLedger = userId !== null && ledger.userId === userId
+  const expenses = ownLedger ? ledger.expenses : []
+  const status = !supabase ? 'unconfigured' : session === undefined ? 'checking' : !userId ? 'signed-out' : ownLedger ? ledger.status : 'loading'
   const selectedKey = dateKey(selectedDay)
   const isToday = selectedKey === dateKey(today)
-  const dailyExpenses = expenses.filter((expense) => expense.day === selectedKey)
-  const total = dailyExpenses.reduce((sum, expense) => sum + expense.cents, 0)
+  const dailyExpenses = expensesOn(expenses, selectedKey)
+  const total = totalCents(dailyExpenses)
 
   useEffect(() => {
     const syncToday = () => setToday(new Date())
@@ -164,15 +140,42 @@ export default function App() {
     }
   }, [today])
 
+  // 登录后：先把这个浏览器里的旧记录搬上云端，再读取当前账号自己的消费
   useEffect(() => {
-    function syncExpenses(event) {
-      if (event.storageArea === window.localStorage && (event.key === expenseStorageKey || event.key === null)) {
-        setExpenses(loadExpenses())
+    if (!userId) return
+    let cancelled = false
+    const mutationsAtStart = mutationCount.current
+
+    async function load() {
+      let migrationError = ''
+      try {
+        await migrateLocalExpenses(userId)
+      } catch {
+        migrationError = '这个浏览器里的旧记录暂时没能搬到云端，下次打开时会再试。'
+      }
+      try {
+        const loaded = await fetchExpenses(userId)
+        if (cancelled || mutationCount.current !== mutationsAtStart) return
+        setLedger({ userId, status: 'ready', expenses: loaded, error: migrationError })
+      } catch {
+        if (cancelled) return
+        setLedger((previous) => previous.userId === userId && previous.status === 'ready'
+          ? previous
+          : { userId, status: 'error', expenses: [], error: '读取云端记录失败，请检查网络后重试。' })
       }
     }
 
-    window.addEventListener('storage', syncExpenses)
-    return () => window.removeEventListener('storage', syncExpenses)
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [userId, reloadCount])
+
+  // 回到页面时重新读取，另一台设备上的新记录也会出现
+  useEffect(() => {
+    const reload = () => setReloadCount((count) => count + 1)
+    window.addEventListener('focus', reload)
+    return () => window.removeEventListener('focus', reload)
   }, [])
 
   useEffect(() => {
@@ -192,30 +195,58 @@ export default function App() {
     setSheet(value)
   }
 
-  function updateExpenses(update) {
+  function updateLedger(update) {
+    mutationCount.current += 1
+    setLedger((previous) => previous.userId === userId ? { ...previous, expenses: update(previous.expenses) } : previous)
+  }
+
+  async function saveExpense(values) {
+    if (pending) return
+    if (!userId) {
+      setStorageError('登录已失效，请重新登录后再保存。')
+      return
+    }
+    setPending(true)
+    setStorageError('')
     try {
-      const nextExpenses = update(readExpenses())
-      window.localStorage.setItem(expenseStorageKey, JSON.stringify(nextExpenses))
-      setExpenses(nextExpenses)
-      return true
+      const saved = await insertExpense(userId, { ...values, day: selectedKey, id: crypto.randomUUID() })
+      updateLedger((previous) => addExpense(previous, saved))
+      newDot.current = saved.id
+      setSheet(null)
     } catch {
-      setStorageError('无法更新本地记录，请检查浏览器存储设置后重试。')
-      return false
+      setStorageError('保存到云端失败，请检查网络后重试。')
+    } finally {
+      setPending(false)
     }
   }
 
-  function saveExpense(values) {
-    const expense = { ...values, day: selectedKey, id: crypto.randomUUID() }
-    if (!updateExpenses((previous) => [...previous, expense])) return
-    newDot.current = expense.id
-    setSheet(null)
+  async function deleteExpense(id) {
+    if (pending) return
+    if (!userId) {
+      setStorageError('登录已失效，请重新登录后再删除。')
+      return
+    }
+    setPending(true)
+    setStorageError('')
+    try {
+      await deleteStoredExpense(userId, id)
+      updateLedger((previous) => removeExpense(previous, id))
+      sheetTrigger.current = addButton.current
+      setSheet(null)
+    } catch {
+      setStorageError('从云端删除失败，请检查网络后重试。')
+    } finally {
+      setPending(false)
+    }
   }
 
-  function deleteExpense(id) {
-    if (!updateExpenses((previous) => previous.filter((expense) => expense.id !== id))) return
-    sheetTrigger.current = addButton.current
-    setSheet(null)
-  }
+  const emptyMessage = {
+    unconfigured: '此环境尚未配置 Supabase，暂时无法保存消费记录。',
+    checking: '正在确认登录状态…',
+    'signed-out': '登录后，这里会显示你自己的消费记录',
+    loading: '正在读取你的消费记录…',
+    error: '暂时读不到你的消费记录',
+  }[status] ?? (isToday ? '记下今天的第一笔消费' : '这一天还没有消费记录')
 
   const dismissSheet = () => setSheet(null)
 
@@ -226,7 +257,7 @@ export default function App() {
         <h1>Spendary</h1>
         <div className="brand-actions">
           <span>消费日记</span>
-          <Account />
+          <Account session={session} panel={accountPanel} onPanelChange={setAccountPanel} />
         </div>
       </header>
 
@@ -256,10 +287,23 @@ export default function App() {
             <span className="expense-count">{dailyExpenses.length} 笔</span>
           </div>
 
+          {ownLedger && ledger.error && (
+            <p className="sync-error field-error" role="alert">
+              {ledger.error}
+              {ledger.status === 'error' && <button type="button" onClick={() => setReloadCount((count) => count + 1)}>重试</button>}
+            </p>
+          )}
+
           <div className="add-area">
-            <button ref={addButton} type="button" className="primary-button add-button" onClick={(event) => showSheet(event, { type: 'add' })}>
-              <span aria-hidden="true">＋</span> 记一笔
-            </button>
+            {status === 'signed-out' || status === 'unconfigured' ? (
+              <button type="button" className="primary-button add-button" onClick={() => setAccountPanel('auth')}>
+                登录后记一笔
+              </button>
+            ) : (
+              <button ref={addButton} type="button" className="primary-button add-button" disabled={status !== 'ready'} onClick={(event) => showSheet(event, { type: 'add' })}>
+                <span aria-hidden="true">＋</span> 记一笔
+              </button>
+            )}
           </div>
         </section>
 
@@ -272,7 +316,7 @@ export default function App() {
                   <div className="paper-sheet"><i /><i /><i /></div>
                   <div className="paper-spark" />
                 </div>
-                <p>{isToday ? '记下今天的第一笔消费' : '这一天还没有消费记录'}</p>
+                <p>{emptyMessage}</p>
               </div>
             ) : (
               <ul className="dot-grid">
@@ -298,8 +342,8 @@ export default function App() {
         </section>
       </main>
 
-      {sheet?.type === 'add' && <ExpenseForm onSave={saveExpense} onDismiss={dismissSheet} storageError={storageError} />}
-      {sheet?.type === 'details' && <ExpenseDetails expense={sheet.expense} onDismiss={dismissSheet} onDelete={deleteExpense} storageError={storageError} />}
+      {sheet?.type === 'add' && <ExpenseForm onSave={saveExpense} onDismiss={dismissSheet} storageError={storageError} pending={pending} />}
+      {sheet?.type === 'details' && <ExpenseDetails expense={sheet.expense} onDismiss={dismissSheet} onDelete={deleteExpense} storageError={storageError} pending={pending} />}
     </div>
   )
 }

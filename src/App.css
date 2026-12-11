@@ -407,3 +407,6 @@ body:has(.sheet[open]) { overflow: hidden; }
   .map-legend { gap: 20px; margin-top: 17px; font-size: 13px; }
   .sheet-body { padding-inline: 24px; }
 }
+
+.sync-error { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sync-error button { font: inherit; color: inherit; text-decoration: underline; background: none; border: 0; padding: 0; cursor: pointer; }
