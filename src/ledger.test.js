@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   addExpense,
+  categories,
   dateKey,
   expensesOn,
   findCategory,
@@ -178,8 +179,19 @@ describe('R6 保存与读取', () => {
 
   test('R6 保存与读取：记录 → 数据库行 → 记录 往返一致', () => {
     const row = toRow(expense)
-    expect(row).toEqual({ id: expense.id, spent_on: '2026-12-10', cents: 450, category: '餐饮', note: '早餐' })
+    expect(row).toEqual({ id: expense.id, expense_date: '2026-12-10', cents: 450, category: 'food', note: '早餐' })
     expect(fromRow(row)).toEqual(expense)
+  })
+
+  test('R6 保存与读取：数据库分类代码对应界面上的五种分类', () => {
+    const codes = ['food', 'travel', 'shopping', 'life', 'other']
+    expect(categories.map((category) => toRow({ ...expense, category }).category)).toEqual(codes)
+    expect(codes.map((category) => fromRow({ ...toRow(expense), category }).category)).toEqual(categories)
+  })
+
+  test('R6 保存与读取：读取线上表的金额上限和空备注', () => {
+    const cents = 99_999_999_999
+    expect(fromRow({ ...toRow(expense), cents, note: null })).toEqual({ ...expense, cents, note: '' })
   })
 
   test('R6 保存与读取：fromRows 保留全部合法行并保持顺序', () => {
@@ -199,17 +211,16 @@ describe('R6 保存与读取', () => {
       null,
       'not a row',
       { ...good, id: undefined },
-      { ...good, spent_on: undefined },
+      { ...good, expense_date: undefined },
       { ...good, note: undefined },
       { ...good, cents: 0 },
       { ...good, cents: -100 },
       { ...good, cents: 4.5 },
       { ...good, cents: '450' },
-      { ...good, cents: 1000000000 },
+      { ...good, cents: 100_000_000_000 },
       { ...good, category: '未知分类' },
-      { ...good, spent_on: '2026-02-30' },
-      { ...good, spent_on: 'yesterday' },
-      { ...good, note: 'x'.repeat(501) },
+      { ...good, expense_date: '2026-02-30' },
+      { ...good, expense_date: 'yesterday' },
       good,
     ]
     expect(() => fromRows(rows)).not.toThrow()
@@ -219,7 +230,7 @@ describe('R6 保存与读取', () => {
   test('R6 保存与读取：旧版不补零的日期被规范化', () => {
     expect(normalizeDay('2026-1-5')).toBe('2026-01-05')
     expect(normalizeDay('2026-12-10')).toBe('2026-12-10')
-    expect(fromRow({ ...toRow(expense), spent_on: '2026-1-5' })?.day).toBe('2026-01-05')
+    expect(fromRow({ ...toRow(expense), expense_date: '2026-1-5' })?.day).toBe('2026-01-05')
   })
 
   test('R6 保存与读取：toExpense 同时接受分类对象和分类名', () => {
@@ -245,5 +256,11 @@ describe('R6 保存与读取', () => {
       42,
     ])
     expect(parseStoredExpenses(saved)).toEqual([make('a', '2026-01-05', 450, food, '')])
+  })
+
+  test('R6 保存与读取：旧账本同时有普通记录和长备注时，两笔都完整保留', () => {
+    const withLongNote = make('7a1c2d3e-0000-4000-8000-000000000002', '2026-12-10', 1800, transport, '旧备注'.repeat(200))
+    const migrated = parseStoredExpenses(JSON.stringify([expense, withLongNote]))
+    expect(fromRows(migrated.map(toRow))).toEqual([expense, withLongNote])
   })
 })

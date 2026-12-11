@@ -2,14 +2,15 @@
 // 这些函数只吃输入、吐结果，方便以后为它们生成单元测试。
 
 export const categories = [
-  { name: '餐饮', color: 'clay' },
-  { name: '交通', color: 'sage' },
-  { name: '购物', color: 'blue' },
-  { name: '休闲', color: 'gold' },
-  { name: '其他', color: 'mauve' },
+  { name: '餐饮', color: 'clay', code: 'food' },
+  { name: '交通', color: 'sage', code: 'travel' },
+  { name: '购物', color: 'blue', code: 'shopping' },
+  { name: '休闲', color: 'gold', code: 'life' },
+  { name: '其他', color: 'mauve', code: 'other' },
 ]
 
 export const maxNoteLength = 500
+const maxStoredCents = 99_999_999_999
 
 const pad = (value) => String(value).padStart(2, '0')
 
@@ -70,9 +71,8 @@ export function toExpense(value) {
     typeof value.id !== 'string' ||
     !Number.isSafeInteger(value.cents) ||
     value.cents <= 0 ||
-    value.cents > 999999999 ||
-    typeof value.note !== 'string' ||
-    value.note.length > maxNoteLength
+    value.cents > maxStoredCents ||
+    typeof value.note !== 'string'
   ) return null
   return { id: value.id, day, cents: value.cents, category, note: value.note }
 }
@@ -95,11 +95,18 @@ export function parseStoredExpenses(json) {
 
 // App 里的消费 ⇄ expenses 表里的一行
 export function toRow(expense) {
-  return { id: expense.id, spent_on: expense.day, cents: expense.cents, category: expense.category.name, note: expense.note }
+  return { id: expense.id, expense_date: expense.day, cents: expense.cents, category: expense.category.code, note: expense.note }
 }
 
 export function fromRow(row) {
-  return toExpense({ id: row?.id, day: row?.spent_on, cents: row?.cents, category: row?.category, note: row?.note })
+  const category = categories.find(({ code }) => code === row?.category)
+  return toExpense({
+    id: row?.id,
+    day: row?.expense_date,
+    cents: row?.cents,
+    category,
+    note: row?.note === null ? '' : row?.note,
+  })
 }
 
 export function fromRows(rows) {

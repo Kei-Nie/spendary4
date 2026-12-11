@@ -15,7 +15,7 @@
 ## 第一次配置 Supabase
 
 1. 在 Supabase dashboard 的 **Authentication → Sign In / Providers → Email** 中保持 Email 登录开启（课堂上可以关闭 **Confirm email**）。
-2. 执行数据库迁移，任选一种：
+2. 为新项目创建 `expenses` 表，任选一种方式执行数据库迁移。官方演示站的 Supabase 项目已有兼容的 `expenses` 表，可跳过这一步。
    - 打开 **SQL Editor**，粘贴 `supabase/migrations/20261211000000_create_expenses.sql` 全文并运行；或者
    - 用 Supabase CLI：`supabase link --project-ref <你的 project ref>`，再 `supabase db push`。
 3. 打开 **Advisors → Security Advisor**，确认 `public.expenses` 没有 “RLS disabled” 一类的警告。
