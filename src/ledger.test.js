@@ -115,23 +115,23 @@ describe('R4 今天的总额', () => {
   ]
 
   test('R4 总额：4.50 + 18.00 + 72.00 = 94.50', () => {
-    expect(totalCents(expensesOn(expenses, today))).toBe(9450)
+    expect(totalCents(expensesOn(expenses, today))).toBe('94.50 元')
   })
 
   test('R4 总额：删除一笔后总额相应减少', () => {
     const afterDelete = removeExpense(expenses, 'b')
-    expect(totalCents(expensesOn(afterDelete, today))).toBe(7650)
+    expect(totalCents(expensesOn(afterDelete, today))).toBe('76.50 元')
   })
 
   test('R4 总额：只统计当天的记录', () => {
     const daily = expensesOn(expenses, today)
     expect(daily.map((expense) => expense.id)).toEqual(['a', 'b', 'c'])
-    expect(totalCents(expensesOn(expenses, '2026-12-09'))).toBe(10000)
+    expect(totalCents(expensesOn(expenses, '2026-12-09'))).toBe('100.00 元')
   })
 
   test('R4 总额：没有消费时为 0', () => {
-    expect(totalCents([])).toBe(0)
-    expect(totalCents(expensesOn(expenses, '2026-01-01'))).toBe(0)
+    expect(totalCents([])).toBe('0.00 元')
+    expect(totalCents(expensesOn(expenses, '2026-01-01'))).toBe('0.00 元')
   })
 })
 
