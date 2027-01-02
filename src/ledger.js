@@ -58,7 +58,7 @@ export function expensesOn(expenses, day) {
 }
 
 export function totalCents(expenses) {
-  return (expenses.reduce((sum, expense) => sum + expense.cents, 0) / 100).toFixed(2) + ' 元'
+  return expenses.reduce((sum, expense) => sum + expense.cents, 0)
 }
 
 // 校验并还原一条消费；坏数据返回 null
